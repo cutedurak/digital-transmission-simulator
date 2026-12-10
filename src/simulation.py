@@ -5,8 +5,44 @@ from .modulation import bits_per_symbol, modulate, demodulate, SUPPORTED
 from .channel import add_awgn
 
 
+def _derive_point_seed(seed: int | None, modulation: str, ebn0_db: float):
+    """Формирует стабильный Seed отдельной точки, общий для всех режимов запуска.
+
+    Один и тот же базовый Seed, вид модуляции и Eb/N0 всегда дают одну
+    последовательность битов и шума независимо от способа запуска расчёта.
+    """
+    if seed is None:
+        return None
+    seed = int(seed)
+    if seed < 0:
+        raise ValueError("Seed не может быть отрицательным.")
+    if modulation not in SUPPORTED:
+        raise ValueError(f"Неподдерживаемая модуляция: {modulation}")
+    # Квантование Eb/N0 до 1e-6 дБ исключает нестабильность от float-представления.
+    ebn0_key = int(round(float(ebn0_db) * 1_000_000))
+    mod_index = SUPPORTED.index(modulation)
+    return int(np.random.SeedSequence(
+        [seed, mod_index, ebn0_key & 0xFFFFFFFF, (ebn0_key >> 32) & 0xFFFFFFFF]
+    ).generate_state(1, dtype=np.uint32)[0])
+
+
+def zero_error_upper_bound(n_bits: int, confidence: float = 0.95) -> float:
+    """Точная односторонняя биномиальная верхняя граница BER при 0 ошибках."""
+    n_bits = int(n_bits)
+    confidence = float(confidence)
+    if n_bits <= 0:
+        raise ValueError("Количество битов должно быть положительным.")
+    if not 0.0 < confidence < 1.0:
+        raise ValueError("Уровень доверия должен находиться между 0 и 1.")
+    return 1.0 - (1.0 - confidence) ** (1.0 / n_bits)
+
+
 def theoretical_ber(modulation: str, ebn0_db: float) -> float:
     """Теоретическая BER в AWGN; для квадратной Gray-QAM используется приближение."""
+    if modulation not in SUPPORTED:
+        raise ValueError(f"Неподдерживаемая модуляция: {modulation}")
+    if not math.isfinite(float(ebn0_db)):
+        raise ValueError("Eb/N0 должно быть конечным числом.")
     gamma = 10.0 ** (float(ebn0_db) / 10.0)
     q = lambda x: 0.5 * math.erfc(x / math.sqrt(2.0))
     if modulation in ("BPSK", "QPSK"):
@@ -20,12 +56,19 @@ def theoretical_ber(modulation: str, ebn0_db: float) -> float:
 
 def simulate_point(modulation: str, ebn0_db: float, n_bits: int = 120_000,
                    seed: int | None = None):
+    if modulation not in SUPPORTED:
+        raise ValueError(f"Неподдерживаемая модуляция: {modulation}")
+    if not math.isfinite(float(ebn0_db)):
+        raise ValueError("Eb/N0 должно быть конечным числом.")
     k = bits_per_symbol(modulation)
     requested_bits = int(n_bits)
+    if requested_bits <= 0:
+        raise ValueError("Количество битов должно быть положительным.")
     n_bits = (requested_bits // k) * k
     if n_bits < k:
         raise ValueError(f"Число битов должно быть не меньше {k}.")
-    rng = np.random.default_rng(seed)
+    point_seed = _derive_point_seed(seed, modulation, ebn0_db)
+    rng = np.random.default_rng(point_seed)
     tx_bits = rng.integers(0, 2, n_bits, dtype=np.uint8)
     tx_symbols = modulate(tx_bits, modulation)
     rx_symbols = add_awgn(tx_symbols, ebn0_db, k, rng)
@@ -41,8 +84,8 @@ def simulate_ber_curve(modulation: str, ebn0_values, n_bits: int = 120_000,
     results = []
     values = list(ebn0_values)
     for index, ebn0 in enumerate(values):
-        # Разные, но детерминированные последовательности для разных точек.
-        result = simulate_point(modulation, float(ebn0), n_bits, seed=seed + index)
+        # Seed выводится из базового Seed, модуляции и Eb/N0 внутри simulate_point.
+        result = simulate_point(modulation, float(ebn0), n_bits, seed=seed)
         theory = theoretical_ber(modulation, float(ebn0))
         results.append((float(ebn0), result["ber"], result["errors"],
                         result["n_bits"], theory))
@@ -56,11 +99,11 @@ def simulate_all_curves(ebn0_values, n_bits=120_000, seed=12345, progress_callba
     values = list(ebn0_values)
     total = len(SUPPORTED) * len(values)
     done = 0
-    for mod_index, modulation in enumerate(SUPPORTED):
+    for modulation in SUPPORTED:
         rows = []
-        for point_index, ebn0 in enumerate(values):
-            point_seed = seed + mod_index * 100_000 + point_index
-            result = simulate_point(modulation, float(ebn0), n_bits, seed=point_seed)
+        for ebn0 in values:
+            # Те же аргументы дают тот же результат, что и одиночный/одномодуляционный запуск.
+            result = simulate_point(modulation, float(ebn0), n_bits, seed=seed)
             rows.append((float(ebn0), result["ber"], result["errors"],
                          result["n_bits"], theoretical_ber(modulation, float(ebn0))))
             done += 1
