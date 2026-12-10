@@ -240,7 +240,7 @@ class MainWindow(QMainWindow):
             self.last_plot_title = f"Экспериментальная и теоретическая BER: {mod}"
             self._draw_curves(self.last_rows, self.last_plot_title)
             self._fill_table(self.last_rows)
-            self.status.setText("Расчёт завершён. При отсутствии ошибок указана верхняя 95%-ная граница BER (3/N).")
+            self.status.setText("Расчёт завершён. При отсутствии ошибок указана точная односторонняя верхняя 95%-ная доверительная граница BER.")
             self.tabs.setCurrentIndex(0)
         except Exception as exc:
             QMessageBox.critical(self, "Ошибка моделирования", str(exc))
@@ -259,7 +259,7 @@ class MainWindow(QMainWindow):
             self.last_plot_title = "Сравнение BER для различных видов модуляции"
             self._draw_curves(self.last_rows, self.last_plot_title)
             self._fill_table(self.last_rows)
-            self.status.setText("Сравнение завершено. Сплошные линии — моделирование; пунктирные — теоретические оценки. Для нулевого числа ошибок используется верхняя 95%-ная граница 3/N.")
+            self.status.setText("Сравнение завершено. Сплошные линии — моделирование; пунктирные — теоретические оценки. Для нулевого числа ошибок используется точная односторонняя верхняя 95%-ная доверительная граница.")
             self.tabs.setCurrentIndex(0)
         except Exception as exc:
             QMessageBox.critical(self, "Ошибка моделирования", str(exc))
