@@ -11,7 +11,7 @@ from PySide6.QtWidgets import (
 )
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
 from matplotlib.figure import Figure
-from .simulation import simulate_point, simulate_ber_curve, simulate_all_curves
+from .simulation import simulate_point, simulate_ber_curve, simulate_all_curves, zero_error_upper_bound
 from .modulation import SUPPORTED, bits_per_symbol
 
 
@@ -24,7 +24,7 @@ class PlotCanvas(FigureCanvasQTAgg):
 class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("Моделирование цифровых систем передачи информации — версия 3.1")
+        self.setWindowTitle("Моделирование цифровых систем передачи информации — версия 3.2")
         self.resize(1360, 940)
         self.setMinimumSize(1080, 720)
         self.last_rows = None
@@ -182,7 +182,7 @@ class MainWindow(QMainWindow):
         flat = []
         for modulation, rows in data.items():
             for ebn0, ber, errors, n_bits, theory in rows:
-                upper = 3.0 / n_bits if errors == 0 else None
+                upper = zero_error_upper_bound(n_bits) if errors == 0 else None
                 flat.append((modulation, ebn0, errors, n_bits, ber, theory, upper))
         self.table.setRowCount(len(flat))
         for row_index, values in enumerate(flat):
@@ -271,7 +271,7 @@ class MainWindow(QMainWindow):
         ax = self.canvas.figure.add_subplot(111)
         for mod, rows in data.items():
             x = [r[0] for r in rows]
-            measured = [r[1] if r[1] > 0 else 3.0 / r[3] for r in rows]
+            measured = [r[1] if r[1] > 0 else zero_error_upper_bound(r[3]) for r in rows]
             theory = [r[4] for r in rows]
             ax.semilogy(x, measured, "o-", label=f"{mod}: моделирование")
             ax.semilogy(x, theory, "--", label=f"{mod}: теория")
@@ -318,7 +318,7 @@ class MainWindow(QMainWindow):
                 for mod, rows in self.last_rows.items():
                     for ebn0, ber, errors, n_bits, theory in rows:
                         writer.writerow([mod, ebn0, errors, n_bits, ber, theory,
-                                         3.0 / n_bits if errors == 0 else ""])
+                                         zero_error_upper_bound(n_bits) if errors == 0 else ""])
             self.status.setText(f"Результаты и параметры эксперимента сохранены: {path}")
         except Exception as exc:
             QMessageBox.critical(self, "Ошибка экспорта", str(exc))
